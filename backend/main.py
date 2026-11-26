@@ -1,4 +1,4 @@
-from datetime import date as BookingDate, time as SlotTime
+from datetime import date as BookingDate, datetime, time as SlotTime, timezone
 import os
 
 from fastapi import FastAPI, HTTPException, status
@@ -72,6 +72,8 @@ def list_bookings(date: BookingDate) -> DailySchedule:
 
 @app.post("/bookings", response_model=Booking, status_code=status.HTTP_201_CREATED)
 def create_booking(booking: Booking) -> Booking:
+    if booking.date < datetime.now(timezone.utc).date():
+        raise HTTPException(status_code=422, detail="Booking date cannot be in the past.")
     if int(booking.time[:2]) * 60 + booking.duration > 22 * 60:
         raise HTTPException(status_code=422, detail="Booking must end by 22:00.")
     try:
