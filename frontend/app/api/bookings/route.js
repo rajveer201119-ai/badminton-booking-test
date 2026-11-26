@@ -1,5 +1,7 @@
 async function forward(request) {
-  const base = (process.env.API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+  const privateHost = process.env.BOOKING_API_PRIVATE_HOST;
+  const apiUrl = privateHost ? `http://${privateHost}` : (process.env.API_URL || "http://127.0.0.1:8000");
+  const base = apiUrl.replace(/\/+$/, "");
   const search = new URL(request.url).search;
   const options = {
     method: request.method,

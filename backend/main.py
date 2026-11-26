@@ -1,6 +1,8 @@
 from datetime import date as BookingDate, time as SlotTime
+import os
 
 from fastapi import FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from psycopg import OperationalError, errors
 from pydantic import BaseModel, field_validator
@@ -10,6 +12,14 @@ from database import connect
 
 SLOTS = tuple(f"{hour:02d}:00" for hour in range(8, 22))
 app = FastAPI(title="Badminton Court Booking")
+frontend_origin = os.environ.get("BOOKING_FRONTEND_ORIGIN")
+if frontend_origin:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[frontend_origin],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
 
 
 class Booking(BaseModel):
