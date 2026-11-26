@@ -2,7 +2,7 @@ from datetime import date as BookingDate, time as SlotTime
 
 from fastapi import FastAPI, HTTPException, status
 from fastapi.responses import JSONResponse
-from psycopg import OperationalError
+from psycopg import OperationalError, errors
 from pydantic import BaseModel, field_validator
 
 from database import connect
@@ -15,6 +15,14 @@ app = FastAPI(title="Badminton Court Booking")
 class Booking(BaseModel):
     date: BookingDate
     time: str
+    duration: int = 60
+
+    @field_validator("duration")
+    @classmethod
+    def validate_duration(cls, value: int) -> int:
+        if value not in (60, 90):
+            raise ValueError("Duration must be 60 or 90 minutes.")
+        return value
 
     @field_validator("time")
     @classmethod
@@ -27,6 +35,7 @@ class Booking(BaseModel):
 class DailySchedule(BaseModel):
     slots: tuple[str, ...]
     bookings: list[Booking]
+    durations: tuple[int, ...] = (60, 90)
 
 
 @app.exception_handler(OperationalError)
@@ -39,7 +48,7 @@ def list_bookings(date: BookingDate) -> DailySchedule:
     with connect() as connection:
         rows = connection.execute(
             """
-            SELECT slot_time FROM court_booking.bookings
+            SELECT slot_time, duration FROM court_booking.bookings
             WHERE booking_date = %s ORDER BY slot_time
             """,
             (date,),
@@ -47,23 +56,23 @@ def list_bookings(date: BookingDate) -> DailySchedule:
 
     return DailySchedule(
         slots=SLOTS,
-        bookings=[Booking(date=date, time=row[0].isoformat(timespec="minutes")) for row in rows],
+        bookings=[Booking(date=date, time=row[0].isoformat(timespec="minutes"), duration=row[1]) for row in rows],
     )
 
 
 @app.post("/bookings", response_model=Booking, status_code=status.HTTP_201_CREATED)
 def create_booking(booking: Booking) -> Booking:
-    with connect() as connection:
-        inserted = connection.execute(
+    if int(booking.time[:2]) * 60 + booking.duration > 22 * 60:
+        raise HTTPException(status_code=422, detail="Booking must end by 22:00.")
+    try:
+        with connect() as connection:
+            connection.execute(
             """
-            INSERT INTO court_booking.bookings (booking_date, slot_time)
-            VALUES (%s, %s)
-            ON CONFLICT (booking_date, slot_time) DO NOTHING
-            RETURNING booking_date
+            INSERT INTO court_booking.bookings (booking_date, slot_time, duration)
+            VALUES (%s, %s, %s)
             """,
-            (booking.date, SlotTime.fromisoformat(booking.time)),
-        ).fetchone()
-
-    if inserted is None:
+            (booking.date, SlotTime.fromisoformat(booking.time), booking.duration),
+        )
+    except (errors.UniqueViolation, errors.ExclusionViolation):
         raise HTTPException(status_code=409, detail="This time is already booked.")
     return booking

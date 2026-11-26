@@ -20,6 +20,7 @@ function initialDate() {
 export default function BookingPage() {
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
+  const [duration, setDuration] = useState(60);
   const [dailyResult, setDailyResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -80,15 +81,26 @@ export default function BookingPage() {
       const response = await fetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date, time }),
+        body: JSON.stringify({ date, time, duration }),
       });
       if (response.status !== 201 && response.status !== 409) {
         throw new Error("Booking request failed.");
       }
 
+      const saved = response.status === 201 ? await response.json() : null;
+      if (saved && (saved.date !== date || saved.time !== time || (saved.duration ?? 60) !== duration)) {
+        throw new Error("Booking response did not confirm the requested duration.");
+      }
+      if (response.status === 409) {
+        setDailyResult(null);
+        setAttempt((previous) => previous + 1);
+        setTime("");
+        setNotice({ text: "That time overlaps another booking. Choose another time.", error: true });
+        return;
+      }
       setDailyResult({
         date,
-        schedule: { ...schedule, bookings: [...schedule.bookings, { date, time }] },
+        schedule: { ...schedule, bookings: [...schedule.bookings, saved] },
       });
       setTime("");
       setNotice(response.status === 201
@@ -101,14 +113,22 @@ export default function BookingPage() {
     }
   }
 
-  const bookedTimes = (schedule?.bookings ?? []).map((booking) => booking.time).sort();
-  const fullyBooked = schedule && bookedTimes.length === schedule.slots.length;
+  const bookings = (schedule?.bookings ?? []).slice().sort((a, b) => a.time.localeCompare(b.time));
+  const supportsDuration = schedule?.durations?.includes(duration) || duration === 60;
+  const isUnavailable = (slot) => {
+    const start = Number(slot.slice(0, 2)) * 60;
+    return start + duration > 22 * 60 || bookings.some((booking) => {
+      const existing = Number(booking.time.slice(0, 2)) * 60;
+      return start < existing + (booking.duration ?? 60) && existing < start + duration;
+    });
+  };
+  const fullyBooked = schedule && schedule.slots.every(isUnavailable);
 
   return (
     <main className="page">
       <header className="page-header">
         <h1>Book a badminton court</h1>
-        <p>Court 1 · One-hour sessions</p>
+        <p>Court 1 · 60 or 90 minutes</p>
       </header>
 
       <div className="booking-layout">
@@ -126,6 +146,16 @@ export default function BookingPage() {
           />
 
           <fieldset disabled={saving}>
+            <legend>Duration</legend>
+            {[60, 90].map((minutes) => (
+              <label key={minutes} style={{ marginRight: "1rem" }}>
+                <input type="radio" name="duration" checked={duration === minutes}
+                  onChange={() => { setDuration(minutes); setTime(""); setNotice(null); }} /> {minutes} minutes
+              </label>
+            ))}
+            {!supportsDuration && <p role="alert">90-minute bookings are unavailable until the booking service is updated.</p>}
+          </fieldset>
+          <fieldset disabled={saving || !supportsDuration}>
             <legend>Start time</legend>
             {date && !schedule && !loadError && <p role="status">Loading times…</p>}
             {loadError && (
@@ -141,7 +171,7 @@ export default function BookingPage() {
             {schedule && (
               <div className="time-grid">
                 {schedule.slots.map((slot) => {
-                  const booked = bookedTimes.includes(slot);
+                  const booked = isUnavailable(slot);
                   return (
                     <label className="time-option" key={slot}>
                       <input
@@ -171,10 +201,10 @@ export default function BookingPage() {
         <section className="panel saved" aria-labelledby="saved-heading">
           <h2 id="saved-heading">Booked times</h2>
           {!schedule && <p>{loadError ? "Bookings unavailable." : date ? "Loading bookings…" : "Choose a date."}</p>}
-          {schedule && bookedTimes.length === 0 && <p>No bookings for this date.</p>}
-          {bookedTimes.length > 0 && (
+          {schedule && bookings.length === 0 && <p>No bookings for this date.</p>}
+          {bookings.length > 0 && (
             <ul>
-              {bookedTimes.map((slot) => <li key={slot}><time>{slot}</time><span>Court 1</span></li>)}
+              {bookings.map((booking) => <li key={booking.time}><time>{booking.time}</time><span>{booking.duration ?? 60} minutes · Court 1</span></li>)}
             </ul>
           )}
         </section>

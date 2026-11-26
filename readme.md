@@ -1,6 +1,12 @@
 # Badminton court booking
 
-Book Court 1 for a one-hour session starting on the hour from 08:00 through 21:00. Times are shown as court-local clock times. FastAPI saves bookings in PostgreSQL, and the database allows only one booking per date and start time. The Next.js page reloads the selected date’s bookings on refresh.
+Book Court 1 for 60 or 90 minutes, starting on the hour from 08:00 and ending by 22:00. Times are court-local. PostgreSQL prevents overlapping bookings. The page reloads the selected date’s bookings on refresh.
+
+## Release migration
+
+Before deploying the new backend, run `backend/migration_90_minutes.sql` on the existing database with a role that can install `btree_gist` and alter the table. The migration is transactional and can be rerun. Existing bookings receive a 60-minute duration. Back up the database before migrating. `python -m init_db` creates the schema and applies the migration for a new database.
+
+Deploy the backend after the migration, then deploy the frontend. The old frontend continues to send 60-minute bookings to the new backend. The new frontend disables 90-minute booking until the API advertises support, preventing a new request from being silently treated as 60 minutes by the old API. Keep the migrated schema in place during a backend rollback.
 
 ## Run locally
 
